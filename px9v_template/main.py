@@ -73,6 +73,7 @@ def main():
     app.add_handler(CallbackQueryHandler(h.admin_callback_handler, pattern="^admin_"))
     # User Premium Plans & Menu clicks
     app.add_handler(CallbackQueryHandler(h.button_handler))
+    app.add_error_handler(h.application_error_handler)
 
     # ==========================
     # 📌 MESSAGE HANDLERS
