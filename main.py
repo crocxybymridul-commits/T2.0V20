@@ -1,91 +1,43 @@
-import sys
-from telegram.ext import (
-    ApplicationBuilder, CommandHandler, CallbackQueryHandler, MessageHandler, filters
-)
-from telegram.ext import Defaults
-
-import config
-import database as db
-import handlers as h
-
-async def post_init(application):
-    # Legacy admin-premium expiry monitor is disabled: all ADMIN accounts
-    # now share the same permission set.
-    return
+from telegram.ext import ApplicationBuilder,CommandHandler,CallbackQueryHandler,MessageHandler,filters
+import threading, provisioner
+import config,database as db,handlers
+import webpanel
 
 def main():
-    if not config.BOT_TOKEN:
-        print("❌ Error: Cannot start bot without a valid BOT_TOKEN.")
-        sys.exit(1)
-
-    print("🤖 Initializing Bot Database...")
+    if not config.BOT_TOKEN: raise SystemExit("LANDING_BOT_TOKEN is missing")
+    if not config.ADMIN_ID: raise SystemExit("LANDING_ADMIN_ID is missing")
     db.init_db()
-
-    print("🤖 Starting Bot Application Engine...")
-    app = ApplicationBuilder().token(config.BOT_TOKEN).defaults(
-        Defaults(protect_content=(db.get_setting("restrict_content") == "1"))
-    ).post_init(post_init).build()
-
-    # ==========================
-    # 📌 COMMAND HANDLERS
-    # ==========================
-    app.add_handler(CommandHandler("start", h.start))
-    app.add_handler(CommandHandler("admin", h.dashboard))
-    app.add_handler(CommandHandler("padmin", h.padmin))
-    app.add_handler(CommandHandler("premiumkey", h.redeem_premium_key_cmd))
-    
-    # Customization Commands
-    app.add_handler(CommandHandler("welcome", h.set_welcome))
-    app.add_handler(CommandHandler("setwelcome", h.set_welcome))
-    app.add_handler(CommandHandler("setpremium", h.set_premium_msg))
-    app.add_handler(CommandHandler("setapprove", h.set_approve_msg))
-    
-    # Setup & Links
-    app.add_handler(CommandHandler("button", h.set_button))
-    app.add_handler(CommandHandler("menu", h.edit_menu))
-    app.add_handler(CommandHandler(["demo", "link"], h.simple_links))
-    app.add_handler(CommandHandler("setupi", h.setupi))
-    app.add_handler(CommandHandler("addlink", h.add_link_cmd))
-    app.add_handler(CommandHandler("remove", h.remove_menu_button_cmd))
-    app.add_handler(CommandHandler("menucolor", h.set_menu_color_cmd))
-    app.add_handler(CommandHandler("buttoncolor", h.set_button_color_cmd))
-    app.add_handler(CommandHandler("addlogchnl", h.add_log_channel_cmd))
-    app.add_handler(CommandHandler("lnote", h.set_payment_note_cmd))
-    app.add_handler(CommandHandler("anote", h.set_payment_note_cmd))
-    
-    # Railway Backup/Restore Commands
-    app.add_handler(CommandHandler("save", h.save_config))
-    app.add_handler(CommandHandler("fset", h.fset_config))
-    
-    # Broadcast & Database
-    app.add_handler(CommandHandler(["broadcast", "sendall", "sms"], h.broadcast_or_sms))
-    app.add_handler(CommandHandler("database", h.view_database))
-    app.add_handler(CommandHandler("adddata", h.add_database))
-    app.add_handler(CommandHandler("cmds", h.list_all_cmds))
-
-    # ==========================
-    # 📌 CALLBACK QUERIES
-    # ==========================
-    # Admin Action (Approve/Reject)
-    app.add_handler(CallbackQueryHandler(h.admin_action, pattern="^(app_|rej_)"))
-    # Admin Button Panel routing (Edit Welcome, Premium, etc.)
-    app.add_handler(CallbackQueryHandler(h.padmin_callback_handler, pattern="^padmin_"))
-    app.add_handler(CallbackQueryHandler(h.admin_callback_handler, pattern="^admin_"))
-    # User Premium Plans & Menu clicks
-    app.add_handler(CallbackQueryHandler(h.button_handler))
-    app.add_error_handler(h.application_error_handler)
-
-    # ==========================
-    # 📌 MESSAGE HANDLERS
-    # ==========================
-    # Group 1: Admin Interactive inputs (Text/Photo/Video)
-    app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, h.admin_input_receiver), group=1)
-    
-    # Group 2: User Payment Screenshot upload
-    app.add_handler(MessageHandler(filters.PHOTO, h.handle_photo), group=2)
-
-    print("🚀 Bot is running...")
+    provisioner.resume_running()
+    threading.Thread(target=provisioner.monitor_running,daemon=True).start()
+    webpanel.start_webpanel_thread()
+    app=ApplicationBuilder().token(config.BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start",handlers.start))
+    app.add_handler(CommandHandler("admin",handlers.admin))
+    app.add_handler(CommandHandler("create_token",handlers.create_token_cmd))
+    app.add_handler(CommandHandler("bots",handlers.bots_cmd))
+    app.add_handler(CommandHandler("revoke",handlers.revoke))
+    app.add_handler(CommandHandler("remove",handlers.remove_cmd))
+    app.add_handler(CommandHandler("redeem",handlers.redeem_cmd))
+    app.add_handler(CommandHandler("removep",handlers.removep_cmd))
+    app.add_handler(CommandHandler("help",handlers.help_cmd))
+    app.add_handler(CommandHandler("chat",handlers.padmin_chat_cmd))
+    app.add_handler(CommandHandler("broadcastall",handlers.broadcastall_cmd))
+    app.add_handler(CallbackQueryHandler(handlers.create_bot_cb,pattern="^create_bot$"))
+    app.add_handler(CallbackQueryHandler(handlers.mybots,pattern="^mybots$"))
+    app.add_handler(CallbackQueryHandler(handlers.profile_cb,pattern="^profile$"))
+    app.add_handler(CallbackQueryHandler(handlers.remove_list_cb,pattern="^remove_list$"))
+    app.add_handler(CallbackQueryHandler(handlers.remove_confirm_cb,pattern="^remove_confirm_\\d+$"))
+    app.add_handler(CallbackQueryHandler(handlers.remove_do_cb,pattern="^remove_do_\\d+$"))
+    app.add_handler(CallbackQueryHandler(handlers.redeem_cb,pattern="^redeem$"))
+    app.add_handler(CallbackQueryHandler(handlers.contact_cb,pattern="^contact$"))
+    app.add_handler(CallbackQueryHandler(handlers.support_reply_cb,pattern="^support_reply_\\d+$"))
+    app.add_handler(CallbackQueryHandler(handlers.home_cb,pattern="^home$"))
+    app.add_handler(CallbackQueryHandler(handlers.padmin_chat_menu_cb,pattern="^padmin_chat$"))
+    app.add_handler(CallbackQueryHandler(handlers.padmin_chat_open,pattern="^fatherchat_\\d+$"))
+    app.add_handler(CallbackQueryHandler(handlers.admin_cb,pattern="^a_"))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,handlers.text_input))
+    media_filter=(filters.PHOTO|filters.VIDEO|filters.Document.ALL|filters.AUDIO|filters.VOICE|filters.VIDEO_NOTE|filters.ANIMATION)
+    app.add_handler(MessageHandler(media_filter,handlers.media_input))
+    print("Father Bot running...")
     app.run_polling()
-
-if __name__ == "__main__":
-    main()
+if __name__=="__main__": main()
